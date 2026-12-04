@@ -11,7 +11,8 @@ description: >
   application server. Supports Core Profile, Web Profile, and Platform (Full Platform)
   standalone installations. Includes roles for application deployment,
   version updates, HTTP/HTTPS port configuration, TLS, security, JDBC data
-  sources, and Admin Center configuration.
+  sources, Admin Center, Keycloak SSO (OpenID Connect / MP-JWT), and
+  MicroProfile Reactive Messaging.
 license:
   - GPL-2.0-only
 tags:

@@ -11,6 +11,8 @@ exclude_paths:
   - .yamllint
   - changelogs/changelog.yaml
   - .tmp-collections/
+  # Optional companion collection; syntax-check fails without it installed.
+  - playbooks/prepare_keycloak_sso.yml
 
 enable_list:
   - fqcn-builtins

@@ -1,0 +1,39 @@
+---
+_openliberty_server_dir: "{{ openliberty_home }}/usr/servers/{{ openliberty_server_name }}"
+_openliberty_overrides_dir: "{{ _openliberty_server_dir }}/configDropins/overrides"
+
+# Values holding secrets must contain a ${variable} reference or {aes}/{hash} value.
+_openliberty_rm_secret_value_regex: '([{]aes[}]|[{]hash[}]|[$][{])'
+# Property keys treated as sensitive.
+_openliberty_rm_secret_key_regex: '(?i).*(password|secret|jaas).*'
+# Channel names and property keys: letters, digits, underscore, dot, hyphen.
+_openliberty_rm_name_regex: '^[A-Za-z0-9_.-]+$'
+
+_openliberty_rm_directions:
+  - incoming
+  - outgoing
+
+_openliberty_rm_features_to_install: >-
+  {{
+    [openliberty_reactive_messaging_feature, openliberty_reactive_messaging_streams_feature]
+    + openliberty_reactive_messaging_extra_features
+  }}
+
+# Channels that use the configured Kafka connector (connector not overridden).
+_openliberty_rm_connector_channels: >-
+  {{
+    openliberty_reactive_messaging_channels
+    | selectattr('connector', 'undefined') | list
+    + openliberty_reactive_messaging_channels
+    | selectattr('connector', 'defined')
+    | selectattr('connector', 'equalto', openliberty_reactive_messaging_connector) | list
+  }}
+
+# Every property dict (connector-wide and per channel) flattened to key/value items.
+_openliberty_rm_all_properties: >-
+  {{
+    ([openliberty_reactive_messaging_connector_properties]
+     + (openliberty_reactive_messaging_channels
+        | map(attribute='properties', default={}) | list))
+    | map('dict2items') | flatten
+  }}

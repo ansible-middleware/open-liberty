@@ -1,0 +1,56 @@
+---
+# Configure Open Liberty as an OpenID Connect client of an existing Keycloak realm.
+#   ansible-playbook -i inventory.ini playbooks/keycloak_sso.yml -e @keycloak_vars.yml
+#
+# Prerequisites:
+#   - Open Liberty installed and running
+#     (see playbooks/install.yml). For production SSO, enable HTTPS first
+#     (playbooks/configure_server.yml / ssl_config + port_config).
+#   - A Keycloak realm with a confidential client whose redirect URI is
+#       https://<liberty-host>:<https_port>/oidcclient/redirect/<openliberty_keycloak_oidc_id>
+#
+# To create that realm/client (optional companion collection):
+#   ansible-galaxy collection install middleware_automation.keycloak
+#   pip install netaddr lxml
+#   ansible-playbook playbooks/prepare_keycloak_sso.yml -e @keycloak_prepare_vars.yml
+# Docs: https://collections.ansiblemiddleware.com/keycloak/latest/index.html
+#       roles/keycloak_sso_config/README.md
+#
+# The client secret must be {aes}-encoded
+# (<wlp>/bin/securityUtility encode --encoding=aes) and stored in Ansible Vault.
+- name: Configure Open Liberty single sign-on with Keycloak
+  hosts: liberty_servers
+  gather_facts: true
+  vars:
+    openliberty_server_name: defaultServer
+    openliberty_home: /opt/openliberty/wlp
+    openliberty_user: liberty
+    openliberty_group: liberty
+    openliberty_http_port: 9080
+    openliberty_https_port: 9443
+    # Minimum inputs, override with -e @vars.yml / vault:
+    # openliberty_keycloak_url: https://keycloak.example.com:8443
+    # openliberty_keycloak_realm: liberty
+    # openliberty_keycloak_client_id: liberty-app
+    # openliberty_keycloak_client_secret: "{aes}..."
+    # openliberty_keycloak_auth_filter_url_patterns: [/app]
+  roles:
+    - role: middleware_automation.open_liberty.keycloak_sso_config
+  post_tasks:
+    - name: Apply pending configuration changes before probing
+      ansible.builtin.meta: flush_handlers
+
+    - name: Confirm the HTTP listener is accepting connections
+      ansible.builtin.wait_for:
+        host: "127.0.0.1"
+        port: "{{ openliberty_http_port }}"
+        timeout: 120
+        msg: "Timed out waiting for HTTP port {{ openliberty_http_port }}."
+
+    - name: Confirm the HTTPS listener is accepting connections
+      ansible.builtin.wait_for:
+        host: "127.0.0.1"
+        port: "{{ openliberty_https_port }}"
+        timeout: 120
+        msg: "Timed out waiting for HTTPS port {{ openliberty_https_port }}."
+      when: openliberty_https_enabled | default(false) | bool

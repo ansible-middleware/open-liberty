@@ -1,0 +1,34 @@
+---
+# Configure MicroProfile Reactive Messaging (Kafka connector) channels.
+#   ansible-playbook -i inventory.ini playbooks/reactive_messaging.yml -e @messaging_vars.yml
+#
+# Prerequisites: Open Liberty installed and running, and a reachable Kafka cluster.
+# The application with the @Incoming/@Outgoing code is deployed with
+# playbooks/deploy_app.yml. Secrets (for example the truststore password) should be
+# ${VAR} references supplied through openliberty_service_env_vars (systemd role).
+- name: Configure Open Liberty Reactive Messaging
+  hosts: liberty_servers
+  gather_facts: true
+  vars:
+    openliberty_server_name: defaultServer
+    openliberty_home: /opt/openliberty/wlp
+    openliberty_user: liberty
+    openliberty_group: liberty
+    openliberty_http_port: 9080
+    # Minimum inputs, override with -e @vars.yml:
+    # openliberty_reactive_messaging_bootstrap_servers: "kafka1.example.com:9092"
+    # openliberty_reactive_messaging_channels:
+    #   - { name: systemLoad, direction: outgoing, topic: system.load,
+    #       properties: { key.serializer: org.apache.kafka.common.serialization.StringSerializer } }
+  roles:
+    - role: middleware_automation.open_liberty.reactive_messaging_config
+  post_tasks:
+    - name: Apply pending configuration changes before probing
+      ansible.builtin.meta: flush_handlers
+
+    - name: Confirm HTTP port is accepting connections
+      ansible.builtin.wait_for:
+        host: "127.0.0.1"
+        port: "{{ openliberty_http_port }}"
+        timeout: 120
+        msg: "Timed out waiting for port {{ openliberty_http_port }} after enabling Reactive Messaging."

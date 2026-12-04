@@ -1,6 +1,7 @@
 ---
 # Harden and extend an existing Open Liberty server: TLS, security registry,
-# HTTPS listener, Admin Center and JDBC data sources.
+# HTTPS listener, Admin Center, JDBC data sources, Keycloak SSO and
+# Reactive Messaging.
 #   ansible-playbook -i inventory.ini playbooks/configure_server.yml -e @liberty_config_vars.yml
 #
 # Prerequisites: Open Liberty installed, server created, and systemd unit present
@@ -11,8 +12,12 @@
 # (<wlp>/bin/securityUtility encode --encoding=aes) and stored in Ansible Vault.
 # Every role writes its own file under configDropins/overrides, so server.xml
 # produced by server_config is left untouched. datasource_config is a no-op
-# until openliberty_jdbc_drivers / openliberty_datasources_config are set.
-- name: Configure Open Liberty TLS, security, Admin Center and data sources
+# until openliberty_jdbc_drivers / openliberty_datasources_config are set;
+# keycloak_sso_config is skipped until openliberty_keycloak_client_id is set and
+# reactive_messaging_config until openliberty_reactive_messaging_channels is set.
+# For Keycloak realm/client creation use playbooks/prepare_keycloak_sso.yml
+# (requires the optional middleware_automation.keycloak collection).
+- name: Configure Open Liberty TLS, security, Admin Center, data sources, SSO and messaging
   hosts: liberty_servers
   gather_facts: true
   vars:
@@ -29,12 +34,18 @@
     #   - { name: admin, password: "{aes}..." }
     # openliberty_admin_center_administrator_users: [admin]
     # openliberty_jdbc_drivers / openliberty_datasource_auth / openliberty_datasources_config
+    # openliberty_keycloak_url / _realm / _client_id / _client_secret ({aes}...)
+    # openliberty_reactive_messaging_bootstrap_servers / openliberty_reactive_messaging_channels
   roles:
     - role: middleware_automation.open_liberty.ssl_config
     - role: middleware_automation.open_liberty.security_config
     - role: middleware_automation.open_liberty.port_config
     - role: middleware_automation.open_liberty.admin_center_config
     - role: middleware_automation.open_liberty.datasource_config
+    - role: middleware_automation.open_liberty.keycloak_sso_config
+      when: openliberty_keycloak_client_id | default('') | length > 0
+    - role: middleware_automation.open_liberty.reactive_messaging_config
+      when: openliberty_reactive_messaging_channels | default([]) | length > 0
   post_tasks:
     - name: Apply pending configuration changes before probing
       ansible.builtin.meta: flush_handlers

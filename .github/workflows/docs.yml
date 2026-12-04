@@ -9,18 +9,12 @@ on:
   workflow_dispatch:
 
 jobs:
-  # The shared docs workflow requests pages:write and fails at startup on forks
-  # where GitHub Pages is not enabled. Upstream (ansible-middleware/open-liberty)
-  # should call ansible-middleware/github-actions/.github/workflows/docs.yml@main.
+  # Skip on forks: the shared docs workflow requests pages:write and fails when
+  # GitHub Pages is not enabled.
   docs:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Skip documentation publish on fork
-        if: ${{ github.repository != 'ansible-middleware/open-liberty' }}
-        run: echo "Documentation publish runs only on ansible-middleware/open-liberty"
-
-      - name: Remind upstream maintainers to restore reusable docs workflow
-        if: ${{ github.repository == 'ansible-middleware/open-liberty' }}
-        run: |
-          echo "::error::Restore the reusable docs workflow call before merging to ansible-middleware/open-liberty"
-          exit 1
+    if: ${{ github.repository == 'ansible-middleware/open-liberty' }}
+    uses: ansible-middleware/github-actions/.github/workflows/docs.yml@main
+    secrets: inherit
+    with:
+      fqcn: 'middleware_automation/open_liberty'
+      collection_fqcn: 'middleware_automation.open_liberty'

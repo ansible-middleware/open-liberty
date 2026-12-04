@@ -1,0 +1,131 @@
+---
+# Create the Keycloak realm, confidential OIDC client, group and user that
+# Open Liberty needs for SSO. Requires the optional companion collection:
+#   ansible-galaxy collection install middleware_automation.keycloak
+#   pip install netaddr lxml
+#
+# Docs: https://collections.ansiblemiddleware.com/keycloak/latest/index.html
+#       https://github.com/ansible-middleware/keycloak
+#
+# Prerequisites:
+#   - Keycloak already installed and running (for example with
+#     middleware_automation.keycloak.keycloak_quarkus /
+#     playbooks/keycloak_quarkus.yml from that collection).
+#   - Admin credentials available (vault recommended).
+#
+# Usage:
+#   ansible-playbook -i inventory.ini playbooks/prepare_keycloak_sso.yml \
+#     -e @keycloak_prepare_vars.yml
+#
+# After this playbook:
+#   1. Encode the client secret with
+#        <wlp>/bin/securityUtility encode --encoding=aes
+#   2. Store the {aes}... value as openliberty_keycloak_client_secret in Vault.
+#   3. Run playbooks/keycloak_sso.yml (or include keycloak_sso_config).
+#
+# Red Hat customers: use redhat.rhbk (or redhat.sso) from Automation Hub and
+# replace the middleware_automation.keycloak FQCN prefix below.
+- name: Prepare Keycloak for Open Liberty SSO
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    kc_url: "https://keycloak.example.com:8443"
+    kc_realm: liberty
+    kc_client_id: liberty-app
+    liberty_public_url: "https://liberty1.example.com:9443"
+    # Must match openliberty_keycloak_oidc_id when configuring Liberty.
+    liberty_oidc_id: keycloak
+    # vault_keycloak_admin_user / vault_keycloak_admin_password
+    # vault_keycloak_user_password / vault_keycloak_client_secret
+  module_defaults:
+    group/middleware_automation.keycloak.keycloak:
+      auth_keycloak_url: "{{ kc_url }}"
+      auth_realm: master
+      auth_username: "{{ vault_keycloak_admin_user }}"
+      auth_password: "{{ vault_keycloak_admin_password }}"
+      validate_certs: true
+  tasks:
+    - name: Require Keycloak admin and client credentials
+      ansible.builtin.assert:
+        that:
+          - vault_keycloak_admin_user is defined
+          - vault_keycloak_admin_password is defined
+          - vault_keycloak_user_password is defined
+          - vault_keycloak_client_secret is defined
+        fail_msg: >-
+          Set vault_keycloak_admin_user, vault_keycloak_admin_password,
+          vault_keycloak_user_password and vault_keycloak_client_secret
+          (preferably via Ansible Vault / -e @vars.yml).
+        quiet: true
+
+    - name: Create the realm
+      middleware_automation.keycloak.keycloak_realm:
+        realm: "{{ kc_realm }}"
+        enabled: true
+        state: present
+
+    - name: Create a group that maps to a Liberty role
+      middleware_automation.keycloak.keycloak_group:
+        realm: "{{ kc_realm }}"
+        name: liberty-admins
+        state: present
+
+    - name: Create a user in the realm
+      middleware_automation.keycloak.keycloak_user:
+        realm: "{{ kc_realm }}"
+        username: jdoe
+        email: jdoe@example.com
+        first_name: Jane
+        last_name: Doe
+        enabled: true
+        email_verified: true
+        credentials:
+          - type: password
+            value: "{{ vault_keycloak_user_password }}"
+            temporary: false
+        groups:
+          - name: liberty-admins
+            state: present
+        state: present
+      no_log: true
+
+    - name: Create the confidential OIDC client for Liberty
+      middleware_automation.keycloak.keycloak_client:
+        realm: "{{ kc_realm }}"
+        client_id: "{{ kc_client_id }}"
+        name: Liberty application
+        enabled: true
+        protocol: openid-connect
+        public_client: false
+        client_authenticator_type: client-secret
+        secret: "{{ vault_keycloak_client_secret }}"
+        standard_flow_enabled: true
+        direct_access_grants_enabled: false
+        redirect_uris:
+          - "{{ liberty_public_url }}/oidcclient/redirect/{{ liberty_oidc_id }}"
+        web_origins:
+          - "{{ liberty_public_url }}"
+        protocol_mappers:
+          - name: groups
+            protocol: openid-connect
+            protocolMapper: oidc-group-membership-mapper
+            config:
+              claim.name: groups
+              full.path: "false"
+              id.token.claim: "true"
+              access.token.claim: "true"
+              userinfo.token.claim: "true"
+        state: present
+      no_log: true
+
+    - name: Show next steps for Liberty
+      ansible.builtin.debug:
+        msg: >-
+          Keycloak realm {{ kc_realm }} and client {{ kc_client_id }} are ready.
+          Encode the client secret with securityUtility encode --encoding=aes,
+          then run playbooks/keycloak_sso.yml with
+          openliberty_keycloak_url={{ kc_url }},
+          openliberty_keycloak_realm={{ kc_realm }},
+          openliberty_keycloak_client_id={{ kc_client_id }},
+          openliberty_keycloak_oidc_id={{ liberty_oidc_id }}.
