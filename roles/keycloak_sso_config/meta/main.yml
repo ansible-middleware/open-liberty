@@ -1,0 +1,26 @@
+---
+galaxy_info:
+  author: Ansible Middleware Team
+  description: >
+    Configure single sign-on between Open Liberty and Keycloak: OpenID Connect
+    relying party (openidConnectClient) and optional MicroProfile JWT validation.
+  license: GPL-2.0-only
+  min_ansible_version: "2.16"
+  platforms:
+    - name: EL
+      versions:
+        - "8"
+        - "9"
+        - "10"
+  galaxy_tags:
+    - openliberty
+    - liberty
+    - java
+    - jakarta
+    - middleware
+    - security
+    - keycloak
+    - sso
+    - openidconnect
+    - ibm
+dependencies: []

@@ -4,3 +4,7 @@ collections:
     version: ">=6.0.0"
   - name: ansible.posix
     version: ">=1.4.0"
+  # Optional companion for Keycloak install + Admin API (SSO preparation).
+  # Not required to run keycloak_sso_config against an existing Keycloak.
+  # - name: middleware_automation.keycloak
+  # Red Hat customers: use redhat.rhbk or redhat.sso from Automation Hub instead.

@@ -1,0 +1,70 @@
+---
+# MicroProfile Reactive Messaging for Open Liberty (Kafka connector).
+# Enables mpReactiveMessaging and renders the MicroProfile Config properties
+# ("mp.messaging.*") that wire application channels to Kafka topics, as
+# server.xml <variable> elements in configDropins/overrides.
+# https://openliberty.io/guides/microprofile-reactive-messaging.html
+# https://openliberty.io/docs/latest/reference/feature/mpReactiveMessaging-3.0.html
+# https://openliberty.io/docs/latest/reference/config/variable.html
+#
+# The Kafka cluster is NOT provisioned by this role, and the application's
+# @Incoming/@Outgoing code is deployed with the app_deploy role.
+
+openliberty_home: /opt/openliberty/wlp
+openliberty_server_name: defaultServer
+openliberty_user: liberty
+openliberty_group: liberty
+openliberty_service_name: "openliberty-{{ openliberty_server_name }}"
+
+# --- Features ---------------------------------------------------------------
+# mpReactiveMessaging-3.0 = MicroProfile 6.x, includes the "liberty-kafka" connector.
+openliberty_reactive_messaging_feature: mpReactiveMessaging-3.0
+openliberty_reactive_messaging_streams_feature: mpReactiveStreams-3.0
+# Additional features, e.g. ["mpHealth-4.0"] to expose connector health checks.
+openliberty_reactive_messaging_extra_features: []
+# Install missing features with featureUtility.
+openliberty_reactive_messaging_install_features: true
+
+# --- Kafka connector --------------------------------------------------------
+# Connector name used as "mp.messaging.connector.<name>.*" and as the default
+# connector of every channel. "liberty-kafka" is the Open Liberty Kafka connector.
+openliberty_reactive_messaging_connector: liberty-kafka
+# Comma-separated host:port list. Required when any channel uses the connector.
+openliberty_reactive_messaging_bootstrap_servers: ""
+# Extra connector-wide Kafka client properties, rendered as
+# mp.messaging.connector.<connector>.<key>. Example (TLS to the brokers):
+#   security.protocol: SSL
+#   ssl.truststore.location: "${server.config.dir}/resources/security/kafka-trust.p12"
+#   ssl.truststore.password: "${KAFKA_TRUSTSTORE_PASSWORD}"
+openliberty_reactive_messaging_connector_properties: {}
+
+# --- Channels ---------------------------------------------------------------
+# Each item:
+#   name:       channel name used in @Incoming/@Outgoing (required)
+#   direction:  incoming or outgoing (required)
+#   connector:  connector name (default: openliberty_reactive_messaging_connector)
+#   topic:      Kafka topic (default: the channel name, as in the Kafka connector)
+#   properties: extra channel properties (group.id, key.serializer, ...), rendered
+#               as mp.messaging.<direction>.<name>.<key>
+# Example:
+#   - name: systemLoad
+#     direction: outgoing
+#     topic: system.load
+#     properties:
+#       key.serializer: org.apache.kafka.common.serialization.StringSerializer
+#       value.serializer: io.openliberty.guides.models.SystemLoad$SystemLoadSerializer
+#   - name: systemLoad
+#     direction: incoming
+#     topic: system.load
+#     properties:
+#       group.id: system-load-status
+#       auto.offset.reset: latest
+#       key.deserializer: org.apache.kafka.common.serialization.StringDeserializer
+#       value.deserializer: io.openliberty.guides.models.SystemLoad$SystemLoadDeserializer
+openliberty_reactive_messaging_channels: []
+
+# Property keys containing "password", "secret" or "jaas" must carry a
+# ${variable} reference or an {aes}/{hash} value, never plaintext. Prefer
+# ${ENV_VAR} references and supply the value with the systemd role
+# (openliberty_service_env_vars) or server.env, kept in Ansible Vault.
+openliberty_reactive_messaging_require_encoded_passwords: true

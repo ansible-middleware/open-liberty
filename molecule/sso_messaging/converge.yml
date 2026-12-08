@@ -1,0 +1,61 @@
+---
+# converge.yml – sso_messaging scenario
+# Install Open Liberty, then apply keycloak_sso_config and reactive_messaging_config.
+- name: Converge – Keycloak SSO and Reactive Messaging
+  hosts: all
+  gather_facts: true
+
+  tasks:
+    - name: Install Open Liberty
+      ansible.builtin.include_role:
+        name: middleware_automation.open_liberty.install
+
+    - name: Configure base server
+      ansible.builtin.include_role:
+        name: middleware_automation.open_liberty.server_config
+
+    - name: Enable and start Open Liberty service
+      ansible.builtin.include_role:
+        name: middleware_automation.open_liberty.systemd
+
+    - name: Wait for Open Liberty to come up on HTTP
+      ansible.builtin.wait_for:
+        host: "127.0.0.1"
+        port: "{{ openliberty_http_port }}"
+        timeout: 120
+        delay: 5
+
+    - name: Configure Keycloak SSO
+      ansible.builtin.include_role:
+        name: middleware_automation.open_liberty.keycloak_sso_config
+
+    - name: Configure Reactive Messaging
+      ansible.builtin.include_role:
+        name: middleware_automation.open_liberty.reactive_messaging_config
+
+    - name: Apply pending configuration changes
+      ansible.builtin.meta: flush_handlers
+
+    # include_role handlers are not always flushed by meta:flush_handlers in the
+    # parent play; restart explicitly so the new configuration is loaded.
+    - name: Restart Open Liberty to apply configuration overrides
+      ansible.builtin.systemd:
+        name: "openliberty-{{ openliberty_server_name | default('defaultServer') }}"
+        state: restarted
+      become: true
+
+    - name: Wait until systemd reports the service active after restart
+      ansible.builtin.systemd:
+        name: "openliberty-{{ openliberty_server_name | default('defaultServer') }}"
+      register: _ol_svc
+      become: true
+      retries: 30
+      delay: 2
+      until: (_ol_svc.status.ActiveState | default('')) == 'active'
+
+    - name: Wait for HTTP port after restart
+      ansible.builtin.wait_for:
+        host: "127.0.0.1"
+        port: "{{ openliberty_http_port }}"
+        timeout: 180
+        delay: 5

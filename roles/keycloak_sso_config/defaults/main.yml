@@ -1,0 +1,85 @@
+---
+# Keycloak single sign-on for Open Liberty.
+# Configures Liberty as an OpenID Connect relying party (openidConnectClient)
+# and, optionally, as a MicroProfile JWT resource server (mpJwt) that trusts
+# tokens issued by a Keycloak realm.
+# https://openliberty.io/blog/2024/07/31/keycloak-with-openliberty.html
+# https://openliberty.io/docs/latest/reference/config/openidConnectClient.html
+# https://openliberty.io/docs/latest/reference/config/mpJwt.html
+#
+# The Keycloak server, realm, client and users are NOT created by this role.
+# Use the optional companion collection middleware_automation.keycloak
+# (https://github.com/ansible-middleware/keycloak,
+#  https://collections.ansiblemiddleware.com/keycloak/latest/index.html)
+# or playbooks/prepare_keycloak_sso.yml in this collection. Red Hat customers:
+# redhat.rhbk / redhat.sso from Automation Hub.
+
+openliberty_home: /opt/openliberty/wlp
+openliberty_server_name: defaultServer
+openliberty_user: liberty
+openliberty_group: liberty
+openliberty_service_name: "openliberty-{{ openliberty_server_name }}"
+
+# --- Features ---------------------------------------------------------------
+openliberty_keycloak_feature: openidConnectClient-1.0
+# Used when openliberty_keycloak_mpjwt_enabled is true (mpJwt-2.1 = MicroProfile 6).
+openliberty_keycloak_mpjwt_feature: mpJwt-2.1
+# Install missing features with featureUtility.
+openliberty_keycloak_install_features: true
+
+# --- Keycloak server --------------------------------------------------------
+# Base URL of Keycloak, e.g. https://keycloak.example.com:8443 (HTTPS required).
+openliberty_keycloak_url: ""
+# Keycloak >= 17 (Quarkus) serves from "/". Use "/auth" for legacy WildFly-based releases.
+openliberty_keycloak_context_path: ""
+openliberty_keycloak_realm: ""
+# Optional full override of the OIDC discovery document URL. When empty it is
+# <url><context_path>/realms/<realm>/.well-known/openid-configuration.
+openliberty_keycloak_discovery_url: ""
+# Allow plain-HTTP Keycloak endpoints (development only; tokens travel in clear text).
+openliberty_keycloak_allow_insecure_http: false
+
+# --- OpenID Connect client --------------------------------------------------
+# <openidConnectClient id="...">; referenced from applications via the
+# <openidConnectClient> provider id and used by Liberty as the login mechanism.
+openliberty_keycloak_oidc_id: keycloak
+# Confidential Keycloak client (Client authentication: On).
+openliberty_keycloak_client_id: ""
+# Must be {aes}/{hash} encoded (securityUtility encode) or a ${variable} reference.
+# Keep it in Ansible Vault.
+openliberty_keycloak_client_secret: ""
+openliberty_keycloak_scope: "openid profile email"
+openliberty_keycloak_signature_algorithm: RS256
+# post or basic
+openliberty_keycloak_token_endpoint_auth_method: basic
+# Token claims used to build the Liberty subject. Keycloak needs a
+# "Group Membership" mapper for the "groups" claim to be present.
+openliberty_keycloak_user_identifier: preferred_username
+openliberty_keycloak_group_identifier: groups
+# Map the identity to a user in the Liberty user registry (security_config role).
+openliberty_keycloak_map_identity_to_registry_user: false
+# Accept bearer tokens on requests: none, supported or required.
+openliberty_keycloak_inbound_propagation: none
+# Public host:port Keycloak redirects back to, when Liberty is behind a proxy
+# or load balancer (e.g. https://app.example.com:443). Empty = derive from request.
+openliberty_keycloak_redirect_to_rp_host_and_port: ""
+# Optional <ssl id> used for calls to Keycloak (truststore with the Keycloak CA;
+# see the ssl_config role). Empty = server default SSL configuration.
+openliberty_keycloak_ssl_ref: ""
+# Restrict OIDC authentication to matching request URLs. Empty = all requests.
+# Example: ["/app", "/api"]
+openliberty_keycloak_auth_filter_url_patterns: []
+# contains, equals or notContain
+openliberty_keycloak_auth_filter_match_type: contains
+
+# --- MicroProfile JWT resource server (optional) ----------------------------
+# Validate Keycloak access tokens (Authorization: Bearer ...) for MP-JWT applications.
+openliberty_keycloak_mpjwt_enabled: false
+openliberty_keycloak_mpjwt_id: keycloak-mpjwt
+# Expected "aud" claims. Empty = audience is not checked.
+openliberty_keycloak_mpjwt_audiences: []
+openliberty_keycloak_mpjwt_user_name_attribute: preferred_username
+openliberty_keycloak_mpjwt_group_name_attribute: groups
+
+# Refuse plaintext client secrets in generated XML.
+openliberty_keycloak_require_encoded_passwords: true

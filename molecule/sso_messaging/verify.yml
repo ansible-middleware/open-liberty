@@ -1,0 +1,157 @@
+---
+# verify.yml – sso_messaging scenario
+- name: Verify Keycloak SSO and Reactive Messaging configuration
+  hosts: all
+  gather_facts: false
+
+  vars:
+    _ol_server_dir: /opt/openliberty/wlp/usr/servers/defaultServer
+    _ol_overrides: "{{ _ol_server_dir }}/configDropins/overrides"
+    _ol_user: liberty
+    _ol_group: liberty
+
+  tasks:
+    - name: Slurp keycloak_sso_config.xml
+      ansible.builtin.slurp:
+        src: "{{ _ol_overrides }}/keycloak_sso_config.xml"
+      register: _ol_kc_xml
+      become: true
+
+    - name: Assert OpenID Connect client and MP-JWT configuration
+      ansible.builtin.assert:
+        that:
+          - "'openidConnectClient-1.0' in _kc"
+          - "'mpJwt-2.1' in _kc"
+          - "'id=\"keycloak\"' in _kc"
+          - "'id=\"keycloak-mpjwt\"' in _kc"
+          - "'clientId=\"liberty-app\"' in _kc"
+          - "'clientSecret=\"changeit\"' in _kc"
+          - "'https://keycloak.example.invalid:8443/realms/liberty/.well-known/openid-configuration' in _kc"
+          - "'signatureAlgorithm=\"RS256\"' in _kc"
+          - "'scope=\"openid profile email\"' in _kc"
+          - "'tokenEndpointAuthMethod=\"basic\"' in _kc"
+          - "'userIdentifier=\"preferred_username\"' in _kc"
+          - "'groupIdentifier=\"groups\"' in _kc"
+          - "'inboundPropagation=\"none\"' in _kc"
+          - "'authFilterRef=\"keycloakAuthFilter\"' in _kc"
+          - "'urlPattern=\"/app\"' in _kc"
+          - "'matchType=\"contains\"' in _kc"
+          - "'issuer=\"https://keycloak.example.invalid:8443/realms/liberty\"' in _kc"
+          - "'jwksUri=\"https://keycloak.example.invalid:8443/realms/liberty/protocol/openid-connect/certs\"' in _kc"
+          - "'audiences=\"account\"' in _kc"
+          - "'userNameAttribute=\"preferred_username\"' in _kc"
+          - "'groupNameAttribute=\"groups\"' in _kc"
+        fail_msg: "keycloak_sso_config.xml missing expected content"
+        success_msg: "keycloak_sso_config.xml content looks correct"
+      vars:
+        _kc: "{{ _ol_kc_xml.content | b64decode }}"
+
+    - name: Slurp reactive_messaging_config.xml
+      ansible.builtin.slurp:
+        src: "{{ _ol_overrides }}/reactive_messaging_config.xml"
+      register: _ol_rm_xml
+      become: true
+
+    - name: Assert Reactive Messaging features and channel properties
+      ansible.builtin.assert:
+        that:
+          - "'mpReactiveMessaging-3.0' in _rm"
+          - "'mpReactiveStreams-3.0' in _rm"
+          - "'mp.messaging.connector.liberty-kafka.bootstrap.servers\" value=\"kafka.example.invalid:9092\"' in _rm"
+          - "'mp.messaging.connector.liberty-kafka.security.protocol\" value=\"PLAINTEXT\"' in _rm"
+          - "'mp.messaging.outgoing.systemLoad.topic\" value=\"system.load\"' in _rm"
+          - "'mp.messaging.outgoing.systemLoad.connector\" value=\"liberty-kafka\"' in _rm"
+          - "'mp.messaging.incoming.systemLoad.topic\" value=\"system.load\"' in _rm"
+          - "'mp.messaging.incoming.systemLoad.group.id\" value=\"system-load-status\"' in _rm"
+          - "'mp.messaging.incoming.systemLoad.connector\" value=\"liberty-kafka\"' in _rm"
+          - "'mp.messaging.incoming.systemLoad.auto.offset.reset\" value=\"latest\"' in _rm"
+        fail_msg: "reactive_messaging_config.xml missing expected content"
+        success_msg: "reactive_messaging_config.xml content looks correct"
+      vars:
+        _rm: "{{ _ol_rm_xml.content | b64decode }}"
+
+    - name: Confirm overrides are owned by the Liberty user and mode 0640
+      ansible.builtin.stat:
+        path: "{{ _ol_overrides }}/{{ item }}"
+      loop:
+        - keycloak_sso_config.xml
+        - reactive_messaging_config.xml
+      register: _ol_perm_stats
+      become: true
+
+    - name: Assert override ownership and mode
+      ansible.builtin.assert:
+        that:
+          - item.stat.mode == '0640'
+          - item.stat.pw_name == _ol_user
+          - item.stat.gr_name == _ol_group
+        fail_msg: >-
+          {{ item.item }} has mode {{ item.stat.mode }} owner {{ item.stat.pw_name }}:{{ item.stat.gr_name }},
+          expected 0640 {{ _ol_user }}:{{ _ol_group }}
+        success_msg: "{{ item.item }} ownership/mode look correct"
+      loop: "{{ _ol_perm_stats.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    # Feature install/resolve failures only. Do not treat CWWKE0701E as fatal here:
+    # this scenario intentionally points OIDC/Kafka at unreachable hosts, which can
+    # log runtime exceptions while the server and configDropins remain valid.
+    - name: Confirm messages.log exists before feature-error check
+      ansible.builtin.stat:
+        path: "{{ _ol_server_dir }}/logs/messages.log"
+      register: _ol_messages_log
+      become: true
+
+    - name: Assert messages.log is present
+      ansible.builtin.assert:
+        that:
+          - _ol_messages_log.stat.exists
+        fail_msg: "messages.log is missing; cannot verify feature resolution"
+
+    - name: Check the server did not fail to resolve features
+      ansible.builtin.command:
+        cmd: grep -E "CWWKF0001E|CWWKF0002E" {{ _ol_server_dir }}/logs/messages.log
+      register: _ol_feature_errors
+      changed_when: false
+      # rc 0 = matches (errors found), rc 1 = no matches, other = grep/file error
+      failed_when: _ol_feature_errors.rc != 1
+      become: true
+
+    - name: Confirm Liberty reports the server as started
+      ansible.builtin.command:
+        cmd: grep -E "CWWKF0011I" {{ _ol_server_dir }}/logs/messages.log
+      register: _ol_started
+      changed_when: false
+      become: true
+      retries: 12
+      delay: 5
+      until: _ol_started.rc == 0
+
+    - name: Confirm OIDC and Reactive Messaging features appear in the feature list
+      ansible.builtin.command:
+        cmd: >-
+          grep -E "CWWKF0012I:.*(openidConnectClient-1.0|mpJwt-2.1|mpReactiveMessaging-3.0|mpReactiveStreams-3.0)"
+          {{ _ol_server_dir }}/logs/messages.log
+      register: _ol_features_msg
+      changed_when: false
+      become: true
+      retries: 12
+      delay: 5
+      until: >-
+        'openidConnectClient-1.0' in _ol_features_msg.stdout
+        and 'mpJwt-2.1' in _ol_features_msg.stdout
+        and 'mpReactiveMessaging-3.0' in _ol_features_msg.stdout
+        and 'mpReactiveStreams-3.0' in _ol_features_msg.stdout
+      failed_when: >-
+        _ol_features_msg.rc != 0
+        or 'openidConnectClient-1.0' not in _ol_features_msg.stdout
+        or 'mpJwt-2.1' not in _ol_features_msg.stdout
+        or 'mpReactiveMessaging-3.0' not in _ol_features_msg.stdout
+        or 'mpReactiveStreams-3.0' not in _ol_features_msg.stdout
+
+    - name: Confirm HTTP port is accepting connections
+      ansible.builtin.wait_for:
+        host: "127.0.0.1"
+        port: 9080
+        timeout: 60
+        msg: "HTTP port 9080 is not accepting connections"

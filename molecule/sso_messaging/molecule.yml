@@ -1,0 +1,78 @@
+---
+# Keycloak SSO and Reactive Messaging configuration on RHEL 9.
+# No Keycloak or Kafka is started: the scenario checks that Liberty installs the
+# features, accepts the generated configuration and stays up.
+# Keycloak provisioning is covered by middleware_automation.keycloak (optional
+# companion) and playbooks/prepare_keycloak_sso.yml — not by this scenario.
+
+provisioner:
+  name: ansible
+  env:
+    ANSIBLE_FORCE_COLOR: "true"
+  playbooks:
+    prepare: ../prepare.yml
+    converge: converge.yml
+    verify: verify.yml
+    cleanup: ../default/cleanup.yml
+  inventory:
+    group_vars:
+      all:
+        openliberty_version: "24.0.0.9"
+        openliberty_edition: webProfile
+        openliberty_server_name: defaultServer
+        openliberty_http_port: 9080
+        openliberty_https_enabled: false
+        openliberty_install_java: true
+        openliberty_validate_health_endpoint: false
+        # Disposable test values; encoding is documented in the role READMEs.
+        openliberty_keycloak_require_encoded_passwords: false
+        openliberty_keycloak_url: "https://keycloak.example.invalid:8443"
+        openliberty_keycloak_realm: liberty
+        openliberty_keycloak_client_id: liberty-app
+        openliberty_keycloak_client_secret: "changeit"
+        openliberty_keycloak_mpjwt_enabled: true
+        openliberty_keycloak_mpjwt_audiences:
+          - account
+        openliberty_keycloak_auth_filter_url_patterns:
+          - /app
+        openliberty_reactive_messaging_bootstrap_servers: "kafka.example.invalid:9092"
+        openliberty_reactive_messaging_connector_properties:
+          security.protocol: PLAINTEXT
+        openliberty_reactive_messaging_channels:
+          - name: systemLoad
+            direction: outgoing
+            topic: system.load
+            properties:
+              key.serializer: org.apache.kafka.common.serialization.StringSerializer
+              value.serializer: org.apache.kafka.common.serialization.StringSerializer
+          - name: systemLoad
+            direction: incoming
+            topic: system.load
+            properties:
+              group.id: system-load-status
+              auto.offset.reset: latest
+              key.deserializer: org.apache.kafka.common.serialization.StringDeserializer
+              value.deserializer: org.apache.kafka.common.serialization.StringDeserializer
+
+platforms:
+  - name: instance-rhel9
+    image: registry.access.redhat.com/ubi9/ubi-init:latest
+    command: "/usr/sbin/init"
+    pre_build_image: true
+    privileged: true
+    exposed_ports:
+      - "9080/tcp"
+
+verifier:
+  name: ansible
+
+scenario:
+  test_sequence:
+    - destroy
+    - syntax
+    - create
+    - prepare
+    - converge
+    - verify
+    - cleanup
+    - destroy

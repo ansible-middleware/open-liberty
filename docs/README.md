@@ -17,6 +17,8 @@ An Ansible collection to install, configure, and manage [IBM Open Liberty](https
 - **Configure security** (basic or LDAP registry, secure cookies, LTPA)
 - **Configure JDBC data sources** (drivers, credentials, connection pools)
 - **Enable the Admin Center** with administrator/reader role mapping
+- **Configure SSO with Keycloak** (OpenID Connect client, MicroProfile JWT)
+- **Configure MicroProfile Reactive Messaging** (Kafka connector and channels)
 - Validate that the server started correctly and is accepting requests
 - Full uninstall workflow that cleanly removes all traces
 
@@ -55,6 +57,8 @@ Set `openliberty_edition` to one of the above values.
 | [`security_config`](roles/security_config/) | Basic/LDAP registry, web app security, cookie hardening, LTPA | [README](roles/security_config/README.md) |
 | [`datasource_config`](roles/datasource_config/) | JDBC drivers, authData, data sources, connection pools | [README](roles/datasource_config/README.md) |
 | [`admin_center_config`](roles/admin_center_config/) | Admin Center feature, administrator/reader roles | [README](roles/admin_center_config/README.md) |
+| [`keycloak_sso_config`](roles/keycloak_sso_config/) | Keycloak SSO: OpenID Connect client, optional MP-JWT validation | [README](roles/keycloak_sso_config/README.md) |
+| [`reactive_messaging_config`](roles/reactive_messaging_config/) | MicroProfile Reactive Messaging with Kafka channels | [README](roles/reactive_messaging_config/README.md) |
 | [`validation`](roles/validation/) | Health check: service status + port wait + optional `/health` endpoint | [README](roles/validation/README.md) |
 | [`uninstall`](roles/uninstall/) | Stop service, remove files, remove user/group | [README](roles/uninstall/README.md) |
 
@@ -78,7 +82,28 @@ collections:
     version: ">=6.0.0"
   - name: ansible.posix
     version: ">=1.4.0"
+  # Optional: install/configure Keycloak for SSO (not required by this collection)
+  # - name: middleware_automation.keycloak
 ```
+
+### Keycloak SSO companion collection
+
+`keycloak_sso_config` only configures Open Liberty. To install Keycloak or create
+the realm/client/user, install the optional
+[`middleware_automation.keycloak`](https://github.com/ansible-middleware/keycloak)
+collection ([docs](https://collections.ansiblemiddleware.com/keycloak/latest/index.html)):
+
+```bash
+ansible-galaxy collection install middleware_automation.keycloak
+pip install netaddr lxml   # controller deps for Keycloak roles/modules
+```
+
+Typical flow: install Keycloak with `keycloak_quarkus` → create realm/client with
+[`playbooks/prepare_keycloak_sso.yml`](playbooks/prepare_keycloak_sso.yml) → encode
+the client secret → run [`playbooks/keycloak_sso.yml`](playbooks/keycloak_sso.yml).
+See [`roles/keycloak_sso_config/README.md`](roles/keycloak_sso_config/README.md)
+for module FQCNs, Quarkus vs WildFly URL/context-path notes, and the Red Hat
+Automation Hub alternatives (`redhat.rhbk` / `redhat.sso`).
 
 ## Quick Start
 
@@ -179,6 +204,8 @@ plaintext is rejected. See each role README for the full variable list.
 | `security_config` | `openliberty_security_registry_type` (`basic`/`ldap`), `openliberty_security_users`, `openliberty_security_ldap_*`, `openliberty_security_session_cookie_same_site` |
 | `datasource_config` | `openliberty_jdbc_drivers`, `openliberty_datasource_auth`, `openliberty_datasources_config` |
 | `admin_center_config` | `openliberty_admin_center_administrator_users`/`_groups` (required), `openliberty_admin_center_reader_users`/`_groups`, `openliberty_admin_center_extra_features` |
+| `keycloak_sso_config` | `openliberty_keycloak_url`, `_realm`, `_client_id`, `_client_secret` (required), `openliberty_keycloak_mpjwt_enabled`, `openliberty_keycloak_auth_filter_url_patterns` |
+| `reactive_messaging_config` | `openliberty_reactive_messaging_bootstrap_servers`, `openliberty_reactive_messaging_channels`, `openliberty_reactive_messaging_connector_properties` |
 
 ### Validation (`validation`)
 
@@ -206,7 +233,10 @@ plaintext is rejected. See each role README for the full variable list.
 | [`deploy_app.yml`](playbooks/deploy_app.yml) | Deploy WAR/EAR/JAR applications |
 | [`version_update.yml`](playbooks/version_update.yml) | In-place upgrade to a new version |
 | [`port_config.yml`](playbooks/port_config.yml) | Reconfigure HTTP/HTTPS listener ports |
-| [`configure_server.yml`](playbooks/configure_server.yml) | TLS, security registry, HTTPS, Admin Center and data sources in one run |
+| [`configure_server.yml`](playbooks/configure_server.yml) | TLS, security registry, HTTPS, Admin Center, data sources, Keycloak SSO and Reactive Messaging in one run |
+| [`prepare_keycloak_sso.yml`](playbooks/prepare_keycloak_sso.yml) | Create Keycloak realm/client/user for Liberty SSO (requires `middleware_automation.keycloak`) |
+| [`keycloak_sso.yml`](playbooks/keycloak_sso.yml) | Configure Liberty as an OpenID Connect client of a Keycloak realm |
+| [`reactive_messaging.yml`](playbooks/reactive_messaging.yml) | Configure MicroProfile Reactive Messaging (Kafka) channels |
 | [`upgrade.yml`](playbooks/upgrade.yml) | Rolling upgrade (stop → install → reconfigure → restart) |
 | [`validate.yml`](playbooks/validate.yml) | Run the validation role against live hosts |
 | [`uninstall.yml`](playbooks/uninstall.yml) | Cleanly remove Open Liberty from hosts |
@@ -222,6 +252,7 @@ CI runs `default` and `microprofile`. The other scenarios are for local runs.
 | [`app_deploy`](molecule/app_deploy/) | local | app_deploy | WAR via configDropins and dropins; backup; ownership |
 | [`port_config`](molecule/port_config/) | local | port_config | Port reconfiguration 9080→8080; old port closed |
 | [`configure`](molecule/configure/) | local | ssl, security, port, admin_center, datasource | TLS + basic registry + Admin Center + empty JDBC no-op |
+| [`sso_messaging`](molecule/sso_messaging/) | local | keycloak_sso_config, reactive_messaging_config | OIDC/mpJwt + Kafka channel overrides; features load; no live Keycloak/Kafka |
 | [`version_update`](molecule/version_update/) | local | version_update | Upgrade 24.0.0.9→24.0.0.12; backup dir; downgrade refused |
 | [`validation`](molecule/validation/) | local | validation | Service check, port wait, `/health` |
 | [`uninstall`](molecule/uninstall/) | local | uninstall | Install dir, unit, user, group, and port removed |

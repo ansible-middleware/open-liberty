@@ -1,0 +1,39 @@
+---
+_openliberty_server_dir: "{{ openliberty_home }}/usr/servers/{{ openliberty_server_name }}"
+_openliberty_overrides_dir: "{{ _openliberty_server_dir }}/configDropins/overrides"
+
+# Accepts {aes}..., {hash}... or ${variable} references only.
+_openliberty_encoded_password_regex: '^([{]aes[}]|[{]hash[}]|[$][{])'
+
+_openliberty_keycloak_issuer: >-
+  {{ openliberty_keycloak_url | trim | regex_replace('/+$', '')
+  }}{{ openliberty_keycloak_context_path | trim | regex_replace('/+$', '')
+  }}/realms/{{ openliberty_keycloak_realm }}
+_openliberty_keycloak_effective_discovery_url: >-
+  {{ openliberty_keycloak_discovery_url | trim
+  if (openliberty_keycloak_discovery_url | trim | length > 0)
+  else (_openliberty_keycloak_issuer | trim) ~ '/.well-known/openid-configuration' }}
+_openliberty_keycloak_jwks_uri: "{{ _openliberty_keycloak_issuer | trim }}/protocol/openid-connect/certs"
+
+_openliberty_keycloak_features_to_install: >-
+  {{
+    [openliberty_keycloak_feature]
+    + ([openliberty_keycloak_mpjwt_feature] if openliberty_keycloak_mpjwt_enabled | bool else [])
+  }}
+
+_openliberty_keycloak_inbound_propagation_values:
+  - none
+  - supported
+  - required
+
+_openliberty_keycloak_token_auth_methods:
+  - basic
+  - post
+
+_openliberty_keycloak_match_types:
+  - contains
+  - equals
+  - notContain
+
+# Safe for openidConnectClient id / redirect path segment and authFilter ids.
+_openliberty_keycloak_id_regex: '^[A-Za-z0-9_-]+$'

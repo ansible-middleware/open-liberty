@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Managed by Ansible (keycloak_sso_config role) – do not edit by hand -->
+<!-- Reference: https://openliberty.io/blog/2024/07/31/keycloak-with-openliberty.html -->
+<server>
+
+    <featureManager>
+        <feature>{{ openliberty_keycloak_feature | e }}</feature>
+{% if openliberty_keycloak_mpjwt_enabled | bool %}
+        <feature>{{ openliberty_keycloak_mpjwt_feature | e }}</feature>
+{% endif %}
+    </featureManager>
+{% if openliberty_keycloak_auth_filter_url_patterns | length > 0 %}
+
+    <authFilter id="{{ openliberty_keycloak_oidc_id | e }}AuthFilter">
+{% for pattern in openliberty_keycloak_auth_filter_url_patterns %}
+        <requestUrl id="{{ openliberty_keycloak_oidc_id | e }}RequestUrl{{ loop.index }}"
+                    urlPattern="{{ pattern | e }}"
+                    matchType="{{ openliberty_keycloak_auth_filter_match_type | e }}" />
+{% endfor %}
+    </authFilter>
+{% endif %}
+
+    <openidConnectClient id="{{ openliberty_keycloak_oidc_id | e }}"
+                         clientId="{{ openliberty_keycloak_client_id | e }}"
+                         clientSecret="{{ openliberty_keycloak_client_secret | e }}"
+                         discoveryEndpointUrl="{{ _openliberty_keycloak_effective_discovery_url | trim | e }}"
+                         signatureAlgorithm="{{ openliberty_keycloak_signature_algorithm | e }}"
+                         scope="{{ openliberty_keycloak_scope | e }}"
+                         tokenEndpointAuthMethod="{{ openliberty_keycloak_token_endpoint_auth_method | e }}"
+                         userIdentifier="{{ openliberty_keycloak_user_identifier | e }}"
+                         groupIdentifier="{{ openliberty_keycloak_group_identifier | e }}"
+                         mapIdentityToRegistryUser="{{ openliberty_keycloak_map_identity_to_registry_user | bool | lower }}"
+                         inboundPropagation="{{ openliberty_keycloak_inbound_propagation | e }}"
+{% if openliberty_keycloak_allow_insecure_http | bool %}
+                         httpsRequired="false"
+{% endif %}
+{% if openliberty_keycloak_redirect_to_rp_host_and_port | length > 0 %}
+                         redirectToRPHostAndPort="{{ openliberty_keycloak_redirect_to_rp_host_and_port | e }}"
+{% endif %}
+{% if openliberty_keycloak_ssl_ref | length > 0 %}
+                         sslRef="{{ openliberty_keycloak_ssl_ref | e }}"
+{% endif %}
+{% if openliberty_keycloak_auth_filter_url_patterns | length > 0 %}
+                         authFilterRef="{{ openliberty_keycloak_oidc_id | e }}AuthFilter"
+{% endif %}
+    />
+{% if openliberty_keycloak_mpjwt_enabled | bool %}
+
+    <mpJwt id="{{ openliberty_keycloak_mpjwt_id | e }}"
+           issuer="{{ _openliberty_keycloak_issuer | trim | e }}"
+           jwksUri="{{ _openliberty_keycloak_jwks_uri | e }}"
+           signatureAlgorithm="{{ openliberty_keycloak_signature_algorithm | e }}"
+           userNameAttribute="{{ openliberty_keycloak_mpjwt_user_name_attribute | e }}"
+           groupNameAttribute="{{ openliberty_keycloak_mpjwt_group_name_attribute | e }}"
+{% if openliberty_keycloak_mpjwt_audiences | length > 0 %}
+           audiences="{{ openliberty_keycloak_mpjwt_audiences | join(',') | e }}"
+{% endif %}
+{% if openliberty_keycloak_ssl_ref | length > 0 %}
+           sslRef="{{ openliberty_keycloak_ssl_ref | e }}"
+{% endif %}
+    />
+{% endif %}
+
+</server>

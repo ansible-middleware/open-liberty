@@ -1,0 +1,87 @@
+---
+# keycloak_sso_config – main task entry point
+# Writes configDropins/overrides/keycloak_sso_config.xml.
+# Reference: https://openliberty.io/blog/2024/07/31/keycloak-with-openliberty.html
+
+- name: Validate Keycloak SSO inputs
+  ansible.builtin.assert:
+    that:
+      - openliberty_keycloak_client_id | length > 0
+      - openliberty_keycloak_client_secret | length > 0
+      - openliberty_keycloak_oidc_id is match(_openliberty_keycloak_id_regex)
+      - openliberty_keycloak_mpjwt_id is match(_openliberty_keycloak_id_regex)
+      - >-
+        openliberty_keycloak_discovery_url | trim | length > 0
+        or (openliberty_keycloak_url | trim | length > 0
+        and openliberty_keycloak_realm | length > 0)
+      - >-
+        _openliberty_keycloak_effective_discovery_url | trim is match('^https://')
+        or (openliberty_keycloak_allow_insecure_http | bool
+        and _openliberty_keycloak_effective_discovery_url | trim is match('^http://'))
+      - openliberty_keycloak_inbound_propagation in _openliberty_keycloak_inbound_propagation_values
+      - openliberty_keycloak_token_endpoint_auth_method in _openliberty_keycloak_token_auth_methods
+      - openliberty_keycloak_auth_filter_match_type in _openliberty_keycloak_match_types
+      - openliberty_keycloak_auth_filter_url_patterns
+        | reject('match', '^.+$') | list | length == 0
+      - not (openliberty_keycloak_mpjwt_enabled | bool)
+        or (openliberty_keycloak_url | trim | length > 0
+        and openliberty_keycloak_realm | length > 0)
+    fail_msg: >-
+      client id and client secret are required; set openliberty_keycloak_url and
+      openliberty_keycloak_realm (or openliberty_keycloak_discovery_url); the
+      discovery URL must use https:// unless openliberty_keycloak_allow_insecure_http
+      is true; openliberty_keycloak_oidc_id and openliberty_keycloak_mpjwt_id may
+      only contain letters, digits, '_' and '-'; auth filter URL patterns must be
+      non-empty; inbound propagation must be one of
+      {{ _openliberty_keycloak_inbound_propagation_values | join(', ') }};
+      token endpoint auth method one of
+      {{ _openliberty_keycloak_token_auth_methods | join(', ') }};
+      auth filter match type one of {{ _openliberty_keycloak_match_types | join(', ') }};
+      mpJwt needs openliberty_keycloak_url and openliberty_keycloak_realm.
+    quiet: true
+
+- name: Validate client secret is encoded
+  ansible.builtin.assert:
+    that:
+      - openliberty_keycloak_client_secret is match(_openliberty_encoded_password_regex)
+    fail_msg: >-
+      The Keycloak client secret must be {aes}/{hash} encoded (securityUtility
+      encode) or a ${variable} reference. Set
+      openliberty_keycloak_require_encoded_passwords: false to override
+      (not recommended).
+    quiet: true
+  when: openliberty_keycloak_require_encoded_passwords | bool
+
+- name: Ensure Keycloak SSO features are installed
+  ansible.builtin.command:
+    cmd: >-
+      {{ openliberty_home }}/bin/featureUtility installFeature
+      {{ _openliberty_keycloak_features_to_install | join(' ') }}
+      --acceptLicense
+  become: true
+  become_user: "{{ openliberty_user }}"
+  register: _openliberty_keycloak_feature_install
+  changed_when: "'CWWKF1700I' in _openliberty_keycloak_feature_install.stdout"
+  when: openliberty_keycloak_install_features | bool
+  notify: Restart Open Liberty service
+
+- name: Ensure configDropins/overrides directory exists
+  ansible.builtin.file:
+    path: "{{ _openliberty_overrides_dir }}"
+    state: directory
+    owner: "{{ openliberty_user }}"
+    group: "{{ openliberty_group }}"
+    mode: "0750"
+  become: true
+
+- name: Deploy Keycloak SSO configuration override
+  ansible.builtin.template:
+    src: keycloak_sso_config.xml.j2
+    dest: "{{ _openliberty_overrides_dir }}/keycloak_sso_config.xml"
+    owner: "{{ openliberty_user }}"
+    group: "{{ openliberty_group }}"
+    mode: "0640"
+    backup: true
+  become: true
+  no_log: true
+  notify: Restart Open Liberty service

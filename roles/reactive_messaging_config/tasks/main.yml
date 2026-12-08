@@ -1,0 +1,94 @@
+---
+# reactive_messaging_config – main task entry point
+# Writes configDropins/overrides/reactive_messaging_config.xml.
+# Reference: https://openliberty.io/guides/microprofile-reactive-messaging.html
+
+- name: Validate Reactive Messaging inputs
+  ansible.builtin.assert:
+    that:
+      - openliberty_reactive_messaging_connector is match(_openliberty_rm_name_regex)
+      - openliberty_reactive_messaging_channels
+        | selectattr('name', 'defined') | selectattr('direction', 'defined')
+        | list | length == openliberty_reactive_messaging_channels | length
+      - openliberty_reactive_messaging_channels
+        | map(attribute='name', default='')
+        | reject('match', _openliberty_rm_name_regex) | list | length == 0
+      - openliberty_reactive_messaging_channels
+        | map(attribute='direction', default='')
+        | difference(_openliberty_rm_directions) | length == 0
+      - >-
+        (
+          openliberty_reactive_messaging_channels
+          | map(attribute='name')
+          | zip(openliberty_reactive_messaging_channels
+                | map(attribute='direction') | list)
+          | map('join', '/')
+          | unique | list | length
+        ) == (openliberty_reactive_messaging_channels | length)
+      - openliberty_reactive_messaging_channels
+        | map(attribute='topic', default='x')
+        | reject('match', '^[A-Za-z0-9_.-]+$') | list | length == 0
+      - _openliberty_rm_all_properties
+        | map(attribute='key') | reject('match', _openliberty_rm_name_regex)
+        | list | length == 0
+      - _openliberty_rm_connector_channels | length == 0
+        or openliberty_reactive_messaging_bootstrap_servers | trim | length > 0
+    fail_msg: >-
+      Every channel needs a name and a direction ({{ _openliberty_rm_directions | join(' or ') }});
+      each (name, direction) pair must be unique; names, topics, connector and
+      property keys may only contain letters, digits, '_', '.' and '-';
+      openliberty_reactive_messaging_bootstrap_servers is required when a channel
+      uses the {{ openliberty_reactive_messaging_connector }} connector.
+    quiet: true
+
+- name: Validate secret properties are not plaintext
+  ansible.builtin.assert:
+    that:
+      - _openliberty_rm_all_properties
+        | selectattr('key', 'match', _openliberty_rm_secret_key_regex)
+        | map(attribute='value') | map('string')
+        | reject('search', _openliberty_rm_secret_value_regex)
+        | list | length == 0
+    fail_msg: >-
+      Properties whose key contains password, secret or jaas must hold a ${variable}
+      reference (preferred, e.g. ${KAFKA_PASSWORD} supplied through
+      openliberty_service_env_vars) or an {aes}/{hash} value. Set
+      openliberty_reactive_messaging_require_encoded_passwords: false to override
+      (not recommended).
+    quiet: true
+  no_log: true
+  when: openliberty_reactive_messaging_require_encoded_passwords | bool
+
+- name: Ensure Reactive Messaging features are installed
+  ansible.builtin.command:
+    cmd: >-
+      {{ openliberty_home }}/bin/featureUtility installFeature
+      {{ _openliberty_rm_features_to_install | join(' ') }}
+      --acceptLicense
+  become: true
+  become_user: "{{ openliberty_user }}"
+  register: _openliberty_rm_feature_install
+  changed_when: "'CWWKF1700I' in _openliberty_rm_feature_install.stdout"
+  when: openliberty_reactive_messaging_install_features | bool
+  notify: Restart Open Liberty service
+
+- name: Ensure configDropins/overrides directory exists
+  ansible.builtin.file:
+    path: "{{ _openliberty_overrides_dir }}"
+    state: directory
+    owner: "{{ openliberty_user }}"
+    group: "{{ openliberty_group }}"
+    mode: "0750"
+  become: true
+
+- name: Deploy Reactive Messaging configuration override
+  ansible.builtin.template:
+    src: reactive_messaging_config.xml.j2
+    dest: "{{ _openliberty_overrides_dir }}/reactive_messaging_config.xml"
+    owner: "{{ openliberty_user }}"
+    group: "{{ openliberty_group }}"
+    mode: "0640"
+    backup: true
+  become: true
+  no_log: true
+  notify: Restart Open Liberty service

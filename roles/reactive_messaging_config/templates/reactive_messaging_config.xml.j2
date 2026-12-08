@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Managed by Ansible (reactive_messaging_config role) – do not edit by hand -->
+<!-- Reference: https://openliberty.io/guides/microprofile-reactive-messaging.html -->
+<server>
+
+    <featureManager>
+        <feature>{{ openliberty_reactive_messaging_feature | e }}</feature>
+        <feature>{{ openliberty_reactive_messaging_streams_feature | e }}</feature>
+{% for f in openliberty_reactive_messaging_extra_features %}
+        <feature>{{ f | e }}</feature>
+{% endfor %}
+    </featureManager>
+{% set _cp = 'mp.messaging.connector.' ~ openliberty_reactive_messaging_connector %}
+{% if openliberty_reactive_messaging_bootstrap_servers | trim | length > 0 or openliberty_reactive_messaging_connector_properties | length > 0 %}
+
+    <!-- Connector: {{ openliberty_reactive_messaging_connector | e }} -->
+{% if openliberty_reactive_messaging_bootstrap_servers | trim | length > 0 %}
+    <variable name="{{ _cp | e }}.bootstrap.servers" value="{{ openliberty_reactive_messaging_bootstrap_servers | trim | e }}" />
+{% endif %}
+{% for k, v in openliberty_reactive_messaging_connector_properties.items() %}
+    <variable name="{{ _cp | e }}.{{ k | e }}" value="{{ ((v | string | lower) if v is boolean else (v | string)) | e }}" />
+{% endfor %}
+{% endif %}
+{% for ch in openliberty_reactive_messaging_channels %}
+{% set _p = 'mp.messaging.' ~ ch.direction ~ '.' ~ ch.name %}
+
+    <!-- Channel: {{ ch.name | e }} ({{ ch.direction | e }}) -->
+    <variable name="{{ _p | e }}.connector" value="{{ (ch.connector | default(openliberty_reactive_messaging_connector)) | e }}" />
+{% if ch.topic is defined %}
+    <variable name="{{ _p | e }}.topic" value="{{ ch.topic | e }}" />
+{% endif %}
+{% for k, v in (ch.properties | default({})).items() %}
+    <variable name="{{ _p | e }}.{{ k | e }}" value="{{ ((v | string | lower) if v is boolean else (v | string)) | e }}" />
+{% endfor %}
+{% endfor %}
+
+</server>
